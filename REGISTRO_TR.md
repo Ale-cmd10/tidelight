@@ -353,3 +353,14 @@ Inicio 18:45:13, fin de código y pruebas 18:47:04 (reloj del sistema), más el 
   - «Impulso aéreo distinto del de suelo»: comprueba que el estado de impulso aéreo se activa en el aire y no en el suelo.
 - **49/49** con `index.html` por HTTP y **49/49** con el archivo único por `file://`, 0 errores de JavaScript.
 - Hoja de animación regenerada con la estocada de frenada y la remada aérea.
+
+## 14. Publicación en GitHub (02-12-2026)
+
+**Prompt del usuario (literal):** «sube este proyecto a un repo nuevo de GitHub privado llamado tidelight».
+
+- GitHub CLI no estaba instalado. Con el permiso del usuario se instaló con `winget` (paquete oficial `GitHub.cli` 2.106.0, hash verificado por winget).
+- El usuario inició sesión él mismo en el navegador; la IA no manejó credenciales.
+- Se creó el repositorio **privado** `Ale-cmd10/tidelight` (rama `main`) y se subió el proyecto completo: 40 archivos.
+- Para no publicar el correo personal, los commits usan el correo *noreply* de GitHub del usuario.
+- Comprobación: el commit remoto de `main` coincide con el local (`e064350`).
+- A partir de aquí, cada cambio del proyecto puede quedar registrado como un commit, lo que sirve también de historial para el TR.
