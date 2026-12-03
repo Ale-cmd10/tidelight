@@ -10,7 +10,12 @@
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { } }
   };
-  TL.settings = Object.assign({ music: true, sfx: true, reducedFx: false, autosave: true, showFps: false, best: null, completed: 0 }, Store.get(SET_KEY) || {});
+  TL.settings = Object.assign({ music: true, sfx: true, reducedFx: false, quality: 'auto', autosave: true, showFps: false, best: null, completed: 0 }, Store.get(SET_KEY) || {});
+  // Calidad gráfica: 2 = alta, 1 = media, 0 = baja. En «auto» el juego empieza en alta y
+  // baja de nivel solo si mide menos de 50 FPS durante la partida (ver TL.start).
+  var QUALITIES = ['auto', 'alta', 'media', 'baja'], QNAMES = { auto: 'Automática', alta: 'Alta', media: 'Media', baja: 'Baja' };
+  TL.gfxAuto = 2;
+  TL.gfx = function () { var q = TL.settings.quality; return q === 'alta' ? 2 : q === 'media' ? 1 : q === 'baja' ? 0 : TL.gfxAuto; };
   function saveSettings() { Store.set(SET_KEY, TL.settings); A.settings.music = TL.settings.music; A.settings.sfx = TL.settings.sfx; A.apply(); }
 
   var FRAG_INFO = [
@@ -294,6 +299,7 @@
       return [
         ['Música y ambiente: ' + yn(s.music), 'music'],
         ['Efectos de sonido: ' + yn(s.sfx), 'sfx'],
+        ['Calidad gráfica: ' + QNAMES[s.quality] + (s.quality === 'auto' ? ' (' + ['baja', 'media', 'alta'][TL.gfxAuto] + ')' : ''), 'quality'],
         ['Efectos visuales reducidos: ' + yn(s.reducedFx), 'reducedFx'],
         ['Guardado automático: ' + yn(s.autosave), 'autosave'],
         ['Mostrar FPS: ' + yn(s.showFps), 'showFps'],
@@ -305,7 +311,12 @@
       var items = this.optionItems();
       var chosen = this.menuNav(items.length);
       var key = items[this.menuIdx][1];
-      if ((chosen || I.pressed('left') || I.pressed('right')) && key !== 'back' && key !== 'fullscreen') {
+      if ((chosen || I.pressed('left') || I.pressed('right')) && key === 'quality') {
+        var qi = QUALITIES.indexOf(TL.settings.quality), d = I.pressed('left') ? -1 : 1;
+        TL.settings.quality = QUALITIES[(qi + d + QUALITIES.length) % QUALITIES.length];
+        if (TL.settings.quality === 'auto') TL.gfxAuto = 2;
+        saveSettings(); A.play('menu');
+      } else if ((chosen || I.pressed('left') || I.pressed('right')) && key !== 'back' && key !== 'fullscreen') {
         TL.settings[key] = !TL.settings[key]; saveSettings(); A.play('menu');
       } else if (chosen && key === 'fullscreen') {
         try { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); } catch (e) { }
@@ -696,7 +707,7 @@
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       if (!lit) { ctx.globalCompositeOperation = 'lighter'; Art.glow(ctx, 230, 330, 320, '#ff9a6a', 0.3); ctx.globalCompositeOperation = 'source-over'; }
       else { for (var st = 0; st < 60; st++) { ctx.fillStyle = 'rgba(230,235,255,' + (0.2 + r() * 0.5) + ')'; ctx.fillRect(r() * W, r() * 280, 1, 1); } }
-      ctx.save(); ctx.filter = 'blur(10px)';
+      ctx.save(); if (TL.gfx() === 2) ctx.filter = 'blur(10px)';
       for (var i = 0; i < 9; i++) { var bx = r() * W; Art.blob(ctx, (bx + t * 5) % (W + 300) - 150, 50 + r() * 200, 120 + r() * 120, 14 + r() * 10, lit ? '#3a4766' : (i % 2 ? '#c4846e' : '#3c3550'), 0.4, r); }
       ctx.restore();
       // mar
@@ -913,8 +924,20 @@
     if (params.has('shot') && TL.Tests) { TL.Tests.shot(params.get('shot')); return; }
     var last = performance.now(), acc = 0, STEP = 1 / 60;
     TL.perf = { frames: 0, worst: 0, sum: 0 };
+    // calidad automática: mide los FPS reales en partida por ventanas de 2 s
+    var aw = { t: 0, n: 0, skip: 1 };
+    function autoQuality(dt) {
+      if (TL.settings.quality !== 'auto' || TL.gfxAuto === 0 || G.mode !== 'play' || document.hidden) { aw.t = 0; aw.n = 0; aw.skip = 1; return; }
+      if (aw.skip > 0) { aw.skip -= dt; return; } // ignora el primer segundo (carga, cachés)
+      aw.t += dt; aw.n++;
+      if (aw.t >= 2) {
+        var fps = aw.n / aw.t; aw.t = 0; aw.n = 0;
+        if (fps < 50) { TL.gfxAuto--; aw.skip = 1; G.toast('Calidad gráfica: ' + ['baja', 'media'][TL.gfxAuto] + ' (automática)', 1.8); }
+      }
+    }
     function frame(now) {
       var dt = Math.min(0.1, (now - last) / 1000); last = now;
+      autoQuality(dt);
       acc += dt;
       var n = 0;
       while (acc >= STEP && n < 5) { I.update(); G.step(STEP); acc -= STEP; n++; }
@@ -926,9 +949,9 @@
       if (dt > 0) TL.perf.fps = TL.perf.fps ? TL.perf.fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
       if (TL.settings.showFps) {
         var c = G.ctx; c.setTransform(1, 0, 0, 1, 0, 0);
-        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(W / 2 - 70, H - 26, 140, 20);
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(W / 2 - 95, H - 26, 190, 20);
         c.fillStyle = '#e8ffe8'; c.font = '12px Consolas, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(Math.round(TL.perf.fps) + ' FPS · ' + ft.toFixed(1) + ' ms', W / 2, H - 16);
+        c.fillText(Math.round(TL.perf.fps) + ' FPS · ' + ft.toFixed(1) + ' ms · ' + ['baja', 'media', 'alta'][TL.gfx()], W / 2, H - 16);
       }
       requestAnimationFrame(frame);
     }

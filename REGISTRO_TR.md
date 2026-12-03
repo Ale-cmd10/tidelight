@@ -364,3 +364,50 @@ Inicio 18:45:13, fin de código y pruebas 18:47:04 (reloj del sistema), más el 
 - Para no publicar el correo personal, los commits usan el correo *noreply* de GitHub del usuario.
 - Comprobación: el commit remoto de `main` coincide con el local (`e064350`).
 - A partir de aquí, cada cambio del proyecto puede quedar registrado como un commit, lo que sirve también de historial para el TR.
+
+## 15. Iteración 7: optimización del rendimiento (03-12-2026)
+
+**Prompt del usuario (literal):** «optimizalo en este portatil, va a 15 fps estables pero va muy mal, intenta mejorarlo y ponlo en el repo».
+
+Inicio 08:34 (mensaje del usuario), fin de código y pruebas 08:40 (reloj del sistema). Trabajo hecho desde Claude en la web (no Claude Code), con el repo clonado desde GitHub. **No se ha podido probar en el portátil del usuario**: las medidas son de un Chrome sin tarjeta gráfica (dibujo por software), que se parece más a un portátil modesto que a un PC de sobremesa.
+
+### Diagnóstico
+
+Se midió cuánto tarda cada parte del dibujo forzando al navegador a terminar cada fotograma (`getImageData`), y quitando cada efecto por turnos para ver cuánto ahorra.
+
+| Escena | Antes (ms/fotograma) | Sin reflejos | Sin iluminación |
+|---|---|---|---|
+| Zona 1 | 90 | 28 | 59 |
+| Zona 2 | 94 | 33 | 73 |
+| Jefe (fase 3) | 31 | 28 | 13 |
+
+- **Culpable principal: los reflejos del agua.** Para cada charco se copiaban ~37 tiras de la pantalla leyendo del propio canvas que se estaba dibujando. Cada lectura obliga al navegador a terminar todo lo pendiente antes de seguir, unas 37 veces por fotograma.
+- **Segundo culpable: el halo de luz (bloom)**, hecho con `filter: blur(8px)` a pantalla completa en cada fotograma.
+- **Por qué no se detectó antes:** la prueba de rendimiento de las iteraciones anteriores medía el tiempo sin esperar a que el navegador terminara de dibujar, y daba cifras engañosas (≈1-2 ms por fotograma).
+
+### Cambios
+
+| Antes | Ahora |
+|---|---|
+| Reflejo: ~37 lecturas del canvas por charco | Una sola copia de la franja a un búfer; las tiras se leen del búfer |
+| Bloom con `blur(8px)` a pantalla completa | El halo se reduce a 1/8 de resolución y se amplía con suavizado (aspecto parecido, coste mínimo) |
+| Una sola calidad | Opción **Calidad gráfica**: automática / alta / media / baja (ver README). La automática baja de nivel sola si mide menos de 50 FPS |
+| Grano de película siempre | Solo en calidad alta |
+| Contador de FPS | Muestra también el nivel de calidad activo |
+
+### Resultado (Chrome sin GPU, ms por fotograma, menos es mejor)
+
+| Escena | Antes | Alta | Media | Baja |
+|---|---|---|---|---|
+| Zona 1 | 90 | 26 | 21 | 12 |
+| Zona 2 | 94 | 21 | 19 | 14 |
+| Zona 3 | 72 | 19 | 17 | 12 |
+| Jefe (fase 3) | 31 | 25 | 21 | 17 |
+
+En calidad alta, las capturas de antes y después son prácticamente idénticas (diferencia media de píxel < 0,2 sobre 255).
+
+### Verificación
+
+- Prueba nueva: «Calidad gráfica: alta, media y baja dibujan sin errores (coste real por fotograma)», que esta vez sí espera a que termine el dibujo.
+- **51/51** con `index.html` y **51/51** con el archivo único (por `file://`, Chrome headless en Linux), 0 errores de JavaScript. Resultados en `pruebas/resultados_iter7_*.txt`.
+- **Sin verificar:** los FPS reales en el portátil del usuario. Hay que activar *Mostrar FPS* y comprobarlo.

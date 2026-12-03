@@ -543,7 +543,7 @@ TL.Input = {
   Art.drawOverlay = function (ctx, reduced) {
     if (!Art.grainPat) Art.grainPat = ctx.createPattern(Art.grain, 'repeat');
     ctx.save();
-    if (!reduced) {
+    if (!reduced && TL.gfx() === 2) { // grano: solo en calidad alta (mezcla «overlay» a pantalla completa)
       ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.07;
       ctx.translate(Math.floor(Math.random() * 160), Math.floor(Math.random() * 160));
       ctx.fillStyle = Art.grainPat; ctx.fillRect(-160, -160, W + 160, H + 160);
@@ -1898,17 +1898,27 @@ TL.Input = {
 
     // ---------- reflejo: copia invertida de la franja de pantalla sobre el agua ----------
     reflect: function (ctx, sx, sy, w, depth, t) {
-      if (TL.settings.reducedFx) return;
-      var hgt = Math.min(depth, 110, sy);
+      var q = TL.gfx();
+      if (TL.settings.reducedFx || q === 0) return;
+      var hgt = Math.min(depth, q === 2 ? 110 : 70, sy);
       if (hgt <= 4 || sx > W || sx + w < 0) return;
       var x0 = Math.max(0, Math.floor(sx)), x1 = Math.min(W, Math.ceil(sx + w)), ww = x1 - x0;
       if (ww <= 0) return;
+      // OPTIMIZACIÓN: se copia la franja de pantalla UNA vez a un búfer y las tiras se leen
+      // de ahí. Antes cada tira leía del propio canvas (37 lecturas por fotograma), lo que
+      // obligaba al navegador a vaciar la cola de dibujo cada vez y costaba ~60 ms.
+      var sh = Math.ceil(hgt) + 3, top = Math.max(0, Math.floor(sy - sh));
+      if (!this.rbuf) { this.rbuf = Art.mk(W, 120); this.rbc = this.rbuf.getContext('2d'); }
+      var b = this.rbc, n = Math.floor(sy) - top;
+      b.clearRect(0, 0, ww, n);
+      b.drawImage(ctx.canvas, x0, top, ww, n, 0, 0, ww, n);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 0.3;
-      for (var i = 0; i < hgt; i += 3) {
-        var src = sy - i - 3; if (src < 0) break;
+      var step = q === 2 ? 3 : 6;
+      for (var i = 0; i < hgt; i += step) {
+        var src = n - i - step; if (src < 0) break;
         var off = Math.sin(t * 2.2 + i * 0.18) * (1 + i * 0.03);
-        ctx.drawImage(ctx.canvas, x0, src, ww, 3, x0 + off, sy + i, ww, 3);
+        ctx.drawImage(this.rbuf, 0, src, ww, step, x0 + off, sy + i, ww, step);
       }
       ctx.restore();
     },
@@ -1978,11 +1988,15 @@ TL.Input = {
       ctx.globalCompositeOperation = 'multiply';
       ctx.drawImage(this.light, 0, 0, W, H);
       // halo aditivo suave (bloom aproximado) de las luces intensas
-      if (!TL.settings.reducedFx) {
+      // OPTIMIZACIÓN: antes se aplicaba filter:blur(8px) a pantalla completa en cada fotograma.
+      // Ahora se reduce el halo a 1/8 de resolución y se amplía con suavizado bilineal,
+      // que da un desenfoque parecido por una fracción del coste.
+      if (!TL.settings.reducedFx && TL.gfx() > 0) {
+        if (!this.bloomC) { this.bloomC = Art.mk(LW / 4, LH / 4); this.bc = this.bloomC.getContext('2d'); }
+        var bc = this.bc; bc.clearRect(0, 0, LW / 4, LH / 4); bc.imageSmoothingEnabled = true; bc.drawImage(this.glowC, 0, 0, LW / 4, LH / 4);
+        ctx.imageSmoothingEnabled = true;
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.zone.palette === 'flats' ? 0.08 : 0.2;
-        ctx.filter = 'blur(8px)';
-        ctx.drawImage(this.glowC, 0, 0, W, H);
-        ctx.filter = 'none';
+        ctx.drawImage(this.bloomC, 0, 0, W, H);
       }
       ctx.restore();
       this.lights = lights.length;
@@ -2001,7 +2015,7 @@ TL.Input = {
       ctx.restore();
       if (key === 'cliff') {
         // lluvia en dos capas, inclinada por el viento
-        var wind = (L.windForce || 0) * 0.06, n = red ? 30 : 80;
+        var wind = (L.windForce || 0) * 0.06, n = red || TL.gfx() === 0 ? 30 : TL.gfx() === 1 ? 50 : 80;
         ctx.save(); ctx.lineWidth = 1;
         for (var layer = 0; layer < 2; layer++) {
           ctx.strokeStyle = layer ? 'rgba(210,220,240,0.16)' : 'rgba(190,200,230,0.09)';
@@ -2022,7 +2036,7 @@ TL.Input = {
       } else this.lightning = 0;
     },
     foreground: function (ctx, L, cam) {
-      if (TL.settings.reducedFx) return;
+      if (TL.settings.reducedFx || TL.gfx() === 0) return;
       var f = this.fore(L.zone.palette), ox = -((cam.x * 1.25) % f.width);
       ctx.save(); ctx.globalAlpha = 0.7;
       var oy = 70 + Math.min(40, (L.h * TS - H - cam.y) * 0.25);
@@ -3471,7 +3485,12 @@ TL.CFG = {
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { } }
   };
-  TL.settings = Object.assign({ music: true, sfx: true, reducedFx: false, autosave: true, showFps: false, best: null, completed: 0 }, Store.get(SET_KEY) || {});
+  TL.settings = Object.assign({ music: true, sfx: true, reducedFx: false, quality: 'auto', autosave: true, showFps: false, best: null, completed: 0 }, Store.get(SET_KEY) || {});
+  // Calidad gráfica: 2 = alta, 1 = media, 0 = baja. En «auto» el juego empieza en alta y
+  // baja de nivel solo si mide menos de 50 FPS durante la partida (ver TL.start).
+  var QUALITIES = ['auto', 'alta', 'media', 'baja'], QNAMES = { auto: 'Automática', alta: 'Alta', media: 'Media', baja: 'Baja' };
+  TL.gfxAuto = 2;
+  TL.gfx = function () { var q = TL.settings.quality; return q === 'alta' ? 2 : q === 'media' ? 1 : q === 'baja' ? 0 : TL.gfxAuto; };
   function saveSettings() { Store.set(SET_KEY, TL.settings); A.settings.music = TL.settings.music; A.settings.sfx = TL.settings.sfx; A.apply(); }
 
   var FRAG_INFO = [
@@ -3755,6 +3774,7 @@ TL.CFG = {
       return [
         ['Música y ambiente: ' + yn(s.music), 'music'],
         ['Efectos de sonido: ' + yn(s.sfx), 'sfx'],
+        ['Calidad gráfica: ' + QNAMES[s.quality] + (s.quality === 'auto' ? ' (' + ['baja', 'media', 'alta'][TL.gfxAuto] + ')' : ''), 'quality'],
         ['Efectos visuales reducidos: ' + yn(s.reducedFx), 'reducedFx'],
         ['Guardado automático: ' + yn(s.autosave), 'autosave'],
         ['Mostrar FPS: ' + yn(s.showFps), 'showFps'],
@@ -3766,7 +3786,12 @@ TL.CFG = {
       var items = this.optionItems();
       var chosen = this.menuNav(items.length);
       var key = items[this.menuIdx][1];
-      if ((chosen || I.pressed('left') || I.pressed('right')) && key !== 'back' && key !== 'fullscreen') {
+      if ((chosen || I.pressed('left') || I.pressed('right')) && key === 'quality') {
+        var qi = QUALITIES.indexOf(TL.settings.quality), d = I.pressed('left') ? -1 : 1;
+        TL.settings.quality = QUALITIES[(qi + d + QUALITIES.length) % QUALITIES.length];
+        if (TL.settings.quality === 'auto') TL.gfxAuto = 2;
+        saveSettings(); A.play('menu');
+      } else if ((chosen || I.pressed('left') || I.pressed('right')) && key !== 'back' && key !== 'fullscreen') {
         TL.settings[key] = !TL.settings[key]; saveSettings(); A.play('menu');
       } else if (chosen && key === 'fullscreen') {
         try { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); } catch (e) { }
@@ -4157,7 +4182,7 @@ TL.CFG = {
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       if (!lit) { ctx.globalCompositeOperation = 'lighter'; Art.glow(ctx, 230, 330, 320, '#ff9a6a', 0.3); ctx.globalCompositeOperation = 'source-over'; }
       else { for (var st = 0; st < 60; st++) { ctx.fillStyle = 'rgba(230,235,255,' + (0.2 + r() * 0.5) + ')'; ctx.fillRect(r() * W, r() * 280, 1, 1); } }
-      ctx.save(); ctx.filter = 'blur(10px)';
+      ctx.save(); if (TL.gfx() === 2) ctx.filter = 'blur(10px)';
       for (var i = 0; i < 9; i++) { var bx = r() * W; Art.blob(ctx, (bx + t * 5) % (W + 300) - 150, 50 + r() * 200, 120 + r() * 120, 14 + r() * 10, lit ? '#3a4766' : (i % 2 ? '#c4846e' : '#3c3550'), 0.4, r); }
       ctx.restore();
       // mar
@@ -4374,8 +4399,20 @@ TL.CFG = {
     if (params.has('shot') && TL.Tests) { TL.Tests.shot(params.get('shot')); return; }
     var last = performance.now(), acc = 0, STEP = 1 / 60;
     TL.perf = { frames: 0, worst: 0, sum: 0 };
+    // calidad automática: mide los FPS reales en partida por ventanas de 2 s
+    var aw = { t: 0, n: 0, skip: 1 };
+    function autoQuality(dt) {
+      if (TL.settings.quality !== 'auto' || TL.gfxAuto === 0 || G.mode !== 'play' || document.hidden) { aw.t = 0; aw.n = 0; aw.skip = 1; return; }
+      if (aw.skip > 0) { aw.skip -= dt; return; } // ignora el primer segundo (carga, cachés)
+      aw.t += dt; aw.n++;
+      if (aw.t >= 2) {
+        var fps = aw.n / aw.t; aw.t = 0; aw.n = 0;
+        if (fps < 50) { TL.gfxAuto--; aw.skip = 1; G.toast('Calidad gráfica: ' + ['baja', 'media'][TL.gfxAuto] + ' (automática)', 1.8); }
+      }
+    }
     function frame(now) {
       var dt = Math.min(0.1, (now - last) / 1000); last = now;
+      autoQuality(dt);
       acc += dt;
       var n = 0;
       while (acc >= STEP && n < 5) { I.update(); G.step(STEP); acc -= STEP; n++; }
@@ -4387,9 +4424,9 @@ TL.CFG = {
       if (dt > 0) TL.perf.fps = TL.perf.fps ? TL.perf.fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
       if (TL.settings.showFps) {
         var c = G.ctx; c.setTransform(1, 0, 0, 1, 0, 0);
-        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(W / 2 - 70, H - 26, 140, 20);
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(W / 2 - 95, H - 26, 190, 20);
         c.fillStyle = '#e8ffe8'; c.font = '12px Consolas, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(Math.round(TL.perf.fps) + ' FPS · ' + ft.toFixed(1) + ' ms', W / 2, H - 16);
+        c.fillText(Math.round(TL.perf.fps) + ' FPS · ' + ft.toFixed(1) + ' ms · ' + ['baja', 'media', 'alta'][TL.gfx()], W / 2, H - 16);
       }
       requestAnimationFrame(frame);
     }
@@ -4915,6 +4952,22 @@ TL.CFG = {
         }
         I.virtual = {};
         return { ok: true, detail: rep.join(' | ') };
+      });
+      // ---- calidad gráfica (iteración 7: optimización) ----
+      // A diferencia de la prueba anterior, aquí se fuerza a terminar el dibujo (getImageData)
+      // para medir el coste real; si no, el navegador aplaza el trabajo y el tiempo sale engañoso.
+      test('Calidad gráfica: alta, media y baja dibujan sin errores (coste real por fotograma)', function () {
+        var rep = [], prevQ = TL.settings.quality, ok = true;
+        G.state = G.newRunState(); G.state.frags = [true, true, true];
+        G.loadZone(0, false); G.mode = 'play';
+        ['alta', 'media', 'baja'].forEach(function (q) {
+          TL.settings.quality = q; var sum = 0, n = 30;
+          for (var i = 0; i < n; i++) { var t1 = performance.now(); G.step(DT); G.render(); G.ctx.getImageData(0, 0, 1, 1); sum += performance.now() - t1; }
+          var px = G.ctx.getImageData(480, 270, 1, 1).data; if (px[3] !== 255) ok = false;
+          rep.push(q + ': ' + (sum / n).toFixed(1) + ' ms');
+        });
+        TL.settings.quality = prevQ;
+        return { ok: ok && TL.errors.length === 0, detail: 'zona 1 · ' + rep.join(' | ') };
       });
       test('Sin errores de JavaScript durante toda la batería', function () { return { ok: TL.errors.length === 0, detail: TL.errors.slice(0, 5).join(' | ') || 'TL.errors vacío' }; });
 

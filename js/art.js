@@ -123,7 +123,7 @@
   Art.drawOverlay = function (ctx, reduced) {
     if (!Art.grainPat) Art.grainPat = ctx.createPattern(Art.grain, 'repeat');
     ctx.save();
-    if (!reduced) {
+    if (!reduced && TL.gfx() === 2) { // grano: solo en calidad alta (mezcla «overlay» a pantalla completa)
       ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.07;
       ctx.translate(Math.floor(Math.random() * 160), Math.floor(Math.random() * 160));
       ctx.fillStyle = Art.grainPat; ctx.fillRect(-160, -160, W + 160, H + 160);

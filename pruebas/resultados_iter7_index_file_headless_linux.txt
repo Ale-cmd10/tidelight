@@ -1,0 +1,12 @@
+:154}  (2475 ms)
+[OK]    Bot: zona 2, Aguja → salida (coral roto)  — {"found":true,"nodes":87,"sims":3686,"maxTile":188}  (575 ms)
+[OK]    Bot: zona 3, inicio → arena del jefe  — {"found":true,"nodes":167,"sims":7736,"maxTile":123}  (1232 ms)
+[OK]    Rendimiento orientativo (headless): ms por fotograma  — zona 1: media 18.58 ms, peor 38.4 ms | zona 2: media 22.59 ms, peor 35.9 ms | zona 3: media 18.97 ms, peor 27.4 ms  (14436 ms)
+[OK]    Calidad gráfica: alta, media y baja dibujan sin errores (coste real por fotograma)  — zona 1 · alta: 17.8 ms | media: 15.8 ms | baja: 11.7 ms  (1361 ms)
+[OK]    Sin errores de JavaScript durante toda la batería  — TL.errors vacío  (0 ms)
+[OK]    Audio: render offline de 3 s (música + efectos) sin NaN ni saturación  — {"ok":true,"peak":0.381,"rms":0.0884,"nan":0}  (undefined ms)
+
+Resultado: 51 / 51 correctas. Tiempo total: 28.5 s
+Errores JS capturados: 0
+
+pageerrors []

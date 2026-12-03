@@ -58,8 +58,19 @@ Los números de cada ataque (duración, daño, alcance) están en `js/config.js`
 - **3 agujas de brújula con mejoras:** doble salto, Ola viajera (la ola cargada recorre distancia y rompe paredes de coral) y +2 de vida máxima con +1 frasco.
 - **3 faros:** son los puntos de control. Restauran la vida, rellenan los frascos y guardan la partida.
 - **Jefe final:** La Campana Ahogada. Tiene 3 fases y 6 ataques, cada uno anunciado con una señal visual y sonora.
-- **Pantallas:** introducción, rótulos de zona, mapa de transición, final, victoria con estadísticas, pausa, controles y opciones. En opciones se pueden desactivar la música y los efectos de sonido, activar efectos visuales reducidos, desactivar el guardado automático, mostrar los FPS y poner pantalla completa.
+- **Pantallas:** introducción, rótulos de zona, mapa de transición, final, victoria con estadísticas, pausa, controles y opciones. En opciones se pueden desactivar la música y los efectos de sonido, elegir la calidad gráfica (automática, alta, media o baja), activar efectos visuales reducidos, desactivar el guardado automático, mostrar los FPS y poner pantalla completa.
 - **Guardado local** (`localStorage`) opcional, con la opción «Borrar progreso guardado» en el menú inicial.
+
+## Rendimiento y calidad gráfica
+
+En **Opciones → Calidad gráfica** hay cuatro niveles:
+
+- **Automática** (por defecto): empieza en alta y, si durante la partida mide menos de 50 FPS durante 2 segundos, baja a media y después a baja. Avisa con un mensaje en pantalla.
+- **Alta:** todos los efectos.
+- **Media:** sin grano de película; los reflejos del agua son más cortos y bastos y hay menos lluvia.
+- **Baja:** sin reflejos, sin halo de luz (bloom), sin siluetas de primer plano y con la lluvia mínima. Se mantiene la iluminación dinámica.
+
+Si un ordenador sigue yendo lento, activa también *Efectos visuales reducidos* y *Mostrar FPS* para ver la cifra real.
 
 ## Modos de verificación (para el Treball de Recerca)
 

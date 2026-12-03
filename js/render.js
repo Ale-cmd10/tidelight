@@ -42,17 +42,27 @@
 
     // ---------- reflejo: copia invertida de la franja de pantalla sobre el agua ----------
     reflect: function (ctx, sx, sy, w, depth, t) {
-      if (TL.settings.reducedFx) return;
-      var hgt = Math.min(depth, 110, sy);
+      var q = TL.gfx();
+      if (TL.settings.reducedFx || q === 0) return;
+      var hgt = Math.min(depth, q === 2 ? 110 : 70, sy);
       if (hgt <= 4 || sx > W || sx + w < 0) return;
       var x0 = Math.max(0, Math.floor(sx)), x1 = Math.min(W, Math.ceil(sx + w)), ww = x1 - x0;
       if (ww <= 0) return;
+      // OPTIMIZACIÓN: se copia la franja de pantalla UNA vez a un búfer y las tiras se leen
+      // de ahí. Antes cada tira leía del propio canvas (37 lecturas por fotograma), lo que
+      // obligaba al navegador a vaciar la cola de dibujo cada vez y costaba ~60 ms.
+      var sh = Math.ceil(hgt) + 3, top = Math.max(0, Math.floor(sy - sh));
+      if (!this.rbuf) { this.rbuf = Art.mk(W, 120); this.rbc = this.rbuf.getContext('2d'); }
+      var b = this.rbc, n = Math.floor(sy) - top;
+      b.clearRect(0, 0, ww, n);
+      b.drawImage(ctx.canvas, x0, top, ww, n, 0, 0, ww, n);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 0.3;
-      for (var i = 0; i < hgt; i += 3) {
-        var src = sy - i - 3; if (src < 0) break;
+      var step = q === 2 ? 3 : 6;
+      for (var i = 0; i < hgt; i += step) {
+        var src = n - i - step; if (src < 0) break;
         var off = Math.sin(t * 2.2 + i * 0.18) * (1 + i * 0.03);
-        ctx.drawImage(ctx.canvas, x0, src, ww, 3, x0 + off, sy + i, ww, 3);
+        ctx.drawImage(this.rbuf, 0, src, ww, step, x0 + off, sy + i, ww, step);
       }
       ctx.restore();
     },
@@ -122,11 +132,15 @@
       ctx.globalCompositeOperation = 'multiply';
       ctx.drawImage(this.light, 0, 0, W, H);
       // halo aditivo suave (bloom aproximado) de las luces intensas
-      if (!TL.settings.reducedFx) {
+      // OPTIMIZACIÓN: antes se aplicaba filter:blur(8px) a pantalla completa en cada fotograma.
+      // Ahora se reduce el halo a 1/8 de resolución y se amplía con suavizado bilineal,
+      // que da un desenfoque parecido por una fracción del coste.
+      if (!TL.settings.reducedFx && TL.gfx() > 0) {
+        if (!this.bloomC) { this.bloomC = Art.mk(LW / 4, LH / 4); this.bc = this.bloomC.getContext('2d'); }
+        var bc = this.bc; bc.clearRect(0, 0, LW / 4, LH / 4); bc.imageSmoothingEnabled = true; bc.drawImage(this.glowC, 0, 0, LW / 4, LH / 4);
+        ctx.imageSmoothingEnabled = true;
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = L.zone.palette === 'flats' ? 0.08 : 0.2;
-        ctx.filter = 'blur(8px)';
-        ctx.drawImage(this.glowC, 0, 0, W, H);
-        ctx.filter = 'none';
+        ctx.drawImage(this.bloomC, 0, 0, W, H);
       }
       ctx.restore();
       this.lights = lights.length;
@@ -145,7 +159,7 @@
       ctx.restore();
       if (key === 'cliff') {
         // lluvia en dos capas, inclinada por el viento
-        var wind = (L.windForce || 0) * 0.06, n = red ? 30 : 80;
+        var wind = (L.windForce || 0) * 0.06, n = red || TL.gfx() === 0 ? 30 : TL.gfx() === 1 ? 50 : 80;
         ctx.save(); ctx.lineWidth = 1;
         for (var layer = 0; layer < 2; layer++) {
           ctx.strokeStyle = layer ? 'rgba(210,220,240,0.16)' : 'rgba(190,200,230,0.09)';
@@ -166,7 +180,7 @@
       } else this.lightning = 0;
     },
     foreground: function (ctx, L, cam) {
-      if (TL.settings.reducedFx) return;
+      if (TL.settings.reducedFx || TL.gfx() === 0) return;
       var f = this.fore(L.zone.palette), ox = -((cam.x * 1.25) % f.width);
       ctx.save(); ctx.globalAlpha = 0.7;
       var oy = 70 + Math.min(40, (L.h * TS - H - cam.y) * 0.25);

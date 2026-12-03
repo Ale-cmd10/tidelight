@@ -515,6 +515,22 @@
         I.virtual = {};
         return { ok: true, detail: rep.join(' | ') };
       });
+      // ---- calidad gráfica (iteración 7: optimización) ----
+      // A diferencia de la prueba anterior, aquí se fuerza a terminar el dibujo (getImageData)
+      // para medir el coste real; si no, el navegador aplaza el trabajo y el tiempo sale engañoso.
+      test('Calidad gráfica: alta, media y baja dibujan sin errores (coste real por fotograma)', function () {
+        var rep = [], prevQ = TL.settings.quality, ok = true;
+        G.state = G.newRunState(); G.state.frags = [true, true, true];
+        G.loadZone(0, false); G.mode = 'play';
+        ['alta', 'media', 'baja'].forEach(function (q) {
+          TL.settings.quality = q; var sum = 0, n = 30;
+          for (var i = 0; i < n; i++) { var t1 = performance.now(); G.step(DT); G.render(); G.ctx.getImageData(0, 0, 1, 1); sum += performance.now() - t1; }
+          var px = G.ctx.getImageData(480, 270, 1, 1).data; if (px[3] !== 255) ok = false;
+          rep.push(q + ': ' + (sum / n).toFixed(1) + ' ms');
+        });
+        TL.settings.quality = prevQ;
+        return { ok: ok && TL.errors.length === 0, detail: 'zona 1 · ' + rep.join(' | ') };
+      });
       test('Sin errores de JavaScript durante toda la batería', function () { return { ok: TL.errors.length === 0, detail: TL.errors.slice(0, 5).join(' | ') || 'TL.errors vacío' }; });
 
       var total = performance.now() - t0;
